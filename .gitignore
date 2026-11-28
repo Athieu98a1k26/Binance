@@ -1,9 +1,0 @@
-﻿################################################################################
-# This .gitignore file was automatically created by Microsoft(R) Visual Studio.
-################################################################################
-
-*.vsidx
-/.vs
-/HedgeBot/bin/Debug/net8.0
-/HedgeBot/obj/Debug/net8.0
-/HedgeBot/obj
