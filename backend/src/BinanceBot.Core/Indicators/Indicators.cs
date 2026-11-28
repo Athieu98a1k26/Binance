@@ -62,6 +62,52 @@ public static class Ind
         return r;
     }
 
+    /// <summary>ADX kiểu Wilder (đo độ mạnh xu hướng 0..100, lọc giai đoạn đi ngang).</summary>
+    public static decimal?[] Adx(IReadOnlyList<Candle> c, int period)
+    {
+        var r = new decimal?[c.Count];
+        if (c.Count <= period * 2) return r;
+        var tr = new decimal[c.Count];
+        var pdm = new decimal[c.Count];
+        var mdm = new decimal[c.Count];
+        for (int i = 1; i < c.Count; i++)
+        {
+            var pc = c[i - 1].Close;
+            tr[i] = Math.Max(c[i].High - c[i].Low, Math.Max(Math.Abs(c[i].High - pc), Math.Abs(c[i].Low - pc)));
+            var up = c[i].High - c[i - 1].High;
+            var dn = c[i - 1].Low - c[i].Low;
+            pdm[i] = up > dn && up > 0 ? up : 0;
+            mdm[i] = dn > up && dn > 0 ? dn : 0;
+        }
+        decimal sTr = 0, sP = 0, sM = 0;
+        for (int i = 1; i <= period; i++) { sTr += tr[i]; sP += pdm[i]; sM += mdm[i]; }
+        var dx = new decimal[c.Count];
+        for (int i = period; i < c.Count; i++)
+        {
+            if (i > period)
+            {
+                sTr = sTr - sTr / period + tr[i];
+                sP = sP - sP / period + pdm[i];
+                sM = sM - sM / period + mdm[i];
+            }
+            if (sTr <= 0) { dx[i] = 0; continue; }
+            var pdi = 100m * sP / sTr;
+            var mdi = 100m * sM / sTr;
+            var sum = pdi + mdi;
+            dx[i] = sum <= 0 ? 0 : 100m * Math.Abs(pdi - mdi) / sum;
+        }
+        decimal adx = 0;
+        for (int i = period; i < period * 2; i++) adx += dx[i];
+        adx /= period;
+        r[period * 2 - 1] = adx;
+        for (int i = period * 2; i < c.Count; i++)
+        {
+            adx = (adx * (period - 1) + dx[i]) / period;
+            r[i] = adx;
+        }
+        return r;
+    }
+
     /// <summary>Đỉnh cao nhất của N nến TRƯỚC nến i (không gồm nến i). O(n) bằng deque đơn điệu.</summary>
     public static decimal?[] HighestPrior(IReadOnlyList<Candle> c, int n) => WindowExtreme(c, n, true);
 
@@ -91,10 +137,12 @@ public sealed class IndicatorCache
     private readonly IReadOnlyList<Candle> _c;
     private readonly Dictionary<string, decimal?[]> _cache = new();
     private decimal[]? _closes;
+    private decimal[]? _volumes;
 
     public IndicatorCache(IReadOnlyList<Candle> candles) => _c = candles;
     public IReadOnlyList<Candle> Candles => _c;
     private decimal[] Closes => _closes ??= _c.Select(x => x.Close).ToArray();
+    private decimal[] Volumes => _volumes ??= _c.Select(x => x.Volume).ToArray();
 
     private decimal?[] Get(string key, Func<decimal?[]> f)
     {
@@ -109,7 +157,9 @@ public sealed class IndicatorCache
 
     public decimal?[] Ema(int p) => Get($"ema{p}", () => Ind.Ema(Closes, p));
     public decimal?[] Sma(int p) => Get($"sma{p}", () => Ind.Sma(Closes, p));
+    public decimal?[] VolumeSma(int p) => Get($"vsma{p}", () => Ind.Sma(Volumes, p));
     public decimal?[] Atr(int p) => Get($"atr{p}", () => Ind.Atr(_c, p));
+    public decimal?[] Adx(int p) => Get($"adx{p}", () => Ind.Adx(_c, p));
     public decimal?[] HighestPrior(int n) => Get($"hh{n}", () => Ind.HighestPrior(_c, n));
     public decimal?[] LowestPrior(int n) => Get($"ll{n}", () => Ind.LowestPrior(_c, n));
 }

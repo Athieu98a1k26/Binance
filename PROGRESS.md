@@ -1,29 +1,52 @@
 # Tiến độ xây dựng bot (ghi chú bàn giao giữa các phiên)
 
-Cập nhật: 2026-11-28. Yêu cầu gốc: bot Binance USDⓈ-M Futures (Next.js + ASP.NET Core + Worker + PostgreSQL + Telegram), mặc định Paper, Live bị khóa ở backend.
-Deploy phải đồng bộ với `D:\ProjectMe\Ecosystem` (SDK 10.0.300, Next 16 standalone, deploy.bat + remote-update.ps1, Windows Service, /health/ready, backup `_prev` + rollback). Không mở port/chạy server khi chưa hỏi người dùng.
+Cập nhật: 2026-11-28. Phạm vi CHỐT với người dùng: **chỉ Paper** — kéo **nến THẬT** (API công khai Binance,
+không cần key, không kết nối tài khoản) rồi **mô phỏng/trace** trên dữ liệu nến. **Có Telegram** (gửi thẳng
+nội dung, KHÔNG tiền tố [PAPER]/[DEMO]/[LIVE], có chống spam). Demo/Live giữ trong code nhưng **không setup**
+(LiveGuard khóa, cần key — để sau). Deploy đồng bộ Ecosystem (SDK 10.0.300, Next 16 standalone, Windows Service,
+`_prev`+rollback, /health/ready, NSSM cho FE).
 
-## ĐÃ XONG (build OK: `dotnet build backend/src/BinanceBot.Core`)
-- `backend/` solution `BinanceBot.slnx`, `global.json`, `Directory.Build.props`, projects: Core, Infrastructure, Api, Worker, Research (console), Tests (xUnit).
-- Core/Domain: Candle, FundingEvent, MaintenanceTier (bậc mặc định BTCUSDT), SymbolFilters, CostModel, RiskSettings, TradingSettings, StrategySpec.
-- Core/Indicators: EMA/SMA/ATR/Donchian (O(n)) + IndicatorCache.
-- Core/Strategies: MaCross, Breakout (L/S + LongOnly), Flat; lưới tham số walk-forward.
-- Core/Risk: công thức giá thanh lý isolated, PositionSizer (rủi ro theo stop, trần đòn bẩy/notional, rủi ro gap), RiskGuard (lỗ ngày, drawdown, pause, stop-fail lock).
-- Core/Backtest: engine (khớp ở open nến sau, phí/spread/trượt giá, funding theo chiều vị thế, thanh lý mark price, nến mơ hồ → 1m hoặc giả định bất lợi).
-- Core/Research: walk-forward, chốt PreRegistration + HoldoutLedger (chống mở holdout 2 lần), tiêu chí đạt, độ nhạy chi phí, so với Flat & LongOnly, verdict "Chưa đủ bằng chứng để giao dịch Live".
-- Core/Execution: IExchangeClient/IMarketDataClient, OrderExecutor (clientOrderId + đối soát sau timeout, stop STOP_MARKET reduceOnly qua algoOrder + xác minh, stop fail → khóa + đóng, đóng reduceOnly lặp khi khớp một phần), Reconciler, TradingEngine (vòng lặp, kiểm tra One-way/Isolated/leverage, tổng kết ngày, cảnh báo mất kết nối), LiveGuard, SimulatedExchange (Paper + chèn lỗi cho test).
+## ĐÃ XONG — TẤT CẢ (build + 24/24 test pass; đã verify tải 361 nến thật + backtest ra kết quả)
 
-- Infrastructure/Binance (build OK): `BinanceHttp` (ký HMAC, đồng bộ giờ, map lỗi 4xx→Rejected, 5xx/timeout→Timeout, 429/không kết nối→Unavailable), `BinanceFuturesClient` (Demo/Live: positionSide/dual, symbolConfig, marginType, leverage, v2/balance, v3/positionRisk, order MARKET, algoOrder STOP_MARKET reduceOnly, openAlgoOrders, income, leverageBracket), `ExchangeClientFactory` (Live chỉ tạo khi LiveGuard.Allowed), `BinanceMarketDataClient`, `HistoricalDataStore` (CSV cache), `BinanceIntrabarProvider` (1m cho giờ mơ hồ). Đã thêm InternalsVisibleTo cho tests; đã xóa UnitTest1.cs mẫu.
-- Chưa xác minh trên Demo: mã lỗi "không tồn tại" của algoOrder và đường dẫn `/fapi/v1/openAlgoOrders`.
+### Core (giữ nguyên từ phiên trước, build OK)
+Domain, chỉ báo, chiến lược (MaCross/Breakout/Flat), rủi ro (sizing, liquidation, RiskGuard), backtest engine,
+nghiên cứu (walk-forward + holdout chống mở 2 lần), thực thi an toàn (OrderExecutor/Reconciler/TradingEngine),
+SimulatedExchange, LiveGuard.
 
-## CÒN LẠI (đang làm bước 6: test client Binance bằng HttpMessageHandler giả)
-1. (đã xong — xem trên)
-2. EF Core BotDbContext (Npgsql) + migrations; stores: journal, control, snapshot, events, reports, demo verification, live approval, paper state.
-3. TelegramNotifier (tiền tố [PAPER]/[DEMO]/[LIVE], chống spam).
-4. Worker (vòng lặp, health endpoint 127.0.0.1, lệnh `--verify-demo`), Api (dashboard, pause/resume, reset lock, chạy backtest, phê duyệt Live cần admin token, /health/ready).
-5. Frontend Next.js 16 tiếng Việt (dashboard, backtest, sự kiện) — proxy server-side giữ admin token.
-6. Tests: Long/Short, funding hai chiều, thanh lý mark price, lỗi đặt stop, đóng khớp một phần, chống gửi trùng sau timeout, reduceOnly không đảo chiều, live guard.
-7. Chạy research thật trên dữ liệu BTCUSDT 1h, docker-compose.yml, .env.example, README tiếng Việt, thư mục deploy/ theo Ecosystem.
+### Mục 2 — Persistence (EF Core + Postgres)
+`Infrastructure/Persistence`: `BotDbContext` (9 bảng), entities (Snapshot/Event/Report/PaperState/HoldoutLedger),
+stores (`EfOrderJournal`, `EfBotStateStore` + đọc snapshot/events, `PaperStateStore`, `ReportStore`,
+`DemoVerificationStore`, `LiveApprovalStore`, `DbHoldoutLedger`), design-time factory, **migration InitialCreate** đã sinh.
 
-## LƯU Ý BẢO MẬT
-Lịch sử git (commit trước `9dda629`) chứa Telegram bot token thật trong `MLTrain/Logs/TelegramBot.cs` → cần thu hồi qua @BotFather.
+### Mục 3 — Notifier
+`Runtime/TelegramNotifier` : INotifier — gửi Telegram (sendMessage), **không tiền tố**, chống spam (dedupe +
+giãn cách), luôn ghi log + lưu DB event. Thiếu token → tự degrade (chỉ log + DB).
+
+### Mục 4 — Api + Worker + Runtime
+`Runtime`: `BotHealth`, `PaperTradingLoop` (nến thật → sim, lưu trạng thái Paper, migrate-retry 15 lần),
+`AddBinanceBot(config, runLoop)` (DI đầy đủ, market data công khai).
+`Api`: `/health/ready|live`, `/api/dashboard|events|settings|reports`, `/api/control/*` (admin token, chống timing),
+`/api/backtest` (tải nến thật + chạy). Host luôn vòng lặp Paper.
+`Worker`: headless loop + `HealthListenerService` (HttpListener 127.0.0.1) — chạy thay cho Api nếu muốn không web.
+
+### Mục 5 — Frontend Next.js 16 (standalone, tiếng Việt) — build OK
+`frontend/`: dashboard (vị thế/vốn/PnL/rủi ro + nút pause/resume/reset khóa), backtest, sự kiện. Route handler
+`app/api/*` proxy server-side, chèn `X-Admin-Token` từ env (token không lộ xuống trình duyệt). Đồng bộ version
+Ecosystem: next ^16.4.6, react ^19.3, typescript ~6.0.2, output standalone.
+
+### Mục 6 — Tests (24/24 pass)
+Long/Short + stop xác minh, funding hai chiều, thanh lý mark price, stop fail → khóa + đóng, đóng khớp một phần,
+chống gửi trùng sau timeout, reduceOnly không đảo chiều, LiveGuard, PositionSizer/RiskGuard, backtest tái lập,
+store EF (SQLite in-memory).
+
+### Mục 7 — Đóng gói & deploy
+`docker-compose.yml` (Postgres + Api + Frontend), `backend/Dockerfile`, `frontend/Dockerfile`, `.env.example`,
+`README.md` + `deploy/README.md` (tiếng Việt). `deploy/deploy.bat` + `remote-update.ps1` (Api Windows Service +
+FE NSSM, `_prev`+rollback, /health/ready) + `set-secrets.ps1`. `Research` CLI: download/backtest/research trên nến thật.
+Đã verify thực tế: `research backtest 2025-11-01..16` tải 361 nến + 45 mốc funding, ra PnL/DD/thanh lý.
+
+## CÒN LẠI / GHI CHÚ
+- Chạy **research đầy đủ nhiều năm** là tác vụ dài (tải nhiều năm 1h + 1m intrabar) — để người dùng chạy bằng
+  lệnh `research --from 2019-09-01 --to <nay>` khi cần; chưa chạy trong phiên.
+- Demo/Live: cần API key + mở LiveGuard — chưa làm theo yêu cầu.
+- BẢO MẬT: lịch sử git cũ (`MLTrain/Logs/TelegramBot.cs` trước `9dda629`) có token Telegram thật → thu hồi @BotFather.

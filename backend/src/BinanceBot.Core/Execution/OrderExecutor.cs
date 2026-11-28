@@ -174,7 +174,7 @@ public sealed class OrderExecutor(
 
     public async Task<EntryOutcome> OpenPositionAsync(PositionSide side, decimal qty, decimal stopDistance, DateTime signalBar, string reason, CancellationToken ct)
     {
-        var clientId = ClientIds.Entry(Mode, signalBar, side);
+        var clientId = ClientIds.Entry(Mode, Sym, signalBar, side);
         var r = await SubmitMarketAsync(clientId, JournalKind.Entry, side.EntrySide(), qty, reduceOnly: false, ct);
         if (r is null) return new EntryOutcome(false, 0, 0, null, "Lệnh vào không được chấp nhận");
         r = await WaitFinalAsync(r, ct);
@@ -212,7 +212,7 @@ public sealed class OrderExecutor(
         string? lastError = null;
         for (int attempt = 1; attempt <= settings.StopPlacementAttempts; attempt++)
         {
-            var algoId = ClientIds.Stop(Mode, tag, attempt);
+            var algoId = ClientIds.Stop(Mode, Sym, tag, attempt);
             var j = new OrderJournalEntry
             {
                 ClientOrderId = algoId, Mode = Mode, Symbol = Sym, Kind = JournalKind.StopLoss, Side = exitSide, Quantity = qty,
@@ -329,7 +329,7 @@ public sealed class OrderExecutor(
         decimal closedTotal = 0;
         for (int round = 1; round <= _o.MaxCloseRounds && pos.AbsQty > 0; round++)
         {
-            var clientId = ClientIds.Exit(Mode, tag, round);
+            var clientId = ClientIds.Exit(Mode, Sym, tag, round);
             var r = await SubmitMarketAsync(clientId, JournalKind.Exit, pos.Side.ExitSide(), pos.AbsQty, reduceOnly: true, ct);
             if (r is not null)
             {

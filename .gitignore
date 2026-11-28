@@ -15,7 +15,11 @@ out/
 appsettings.Production.json
 appsettings.Local.json
 # Dữ liệu nghiên cứu tải về (tái lập bằng lệnh research download)
-data/cache/
+data/
+backend/data/
+# secrets runtime
+admin_token.txt
+fe_port.txt
 # deploy staging
 deploy/_staging/
 *.log

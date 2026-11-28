@@ -134,6 +134,7 @@ public interface IOrderJournal
 public sealed class BotControl
 {
     public TradingMode Mode { get; set; }
+    public string Symbol { get; set; } = "";
     public bool EntriesPaused { get; set; }
     public string? PauseReason { get; set; }
     public bool StopFailureLock { get; set; }
@@ -167,7 +168,11 @@ public interface IBotStateStore
 
 public enum AlertKind { OrderFilled, OrderRejected, StopNotConfirmed, RiskLimit, ConnectionLost, ConnectionRestored, DailySummary, Info, LiveGuard }
 
-public sealed record BotEvent(DateTime Time, TradingMode Mode, AlertKind Kind, string Level, string Message);
+public sealed record BotEvent(DateTime Time, TradingMode Mode, AlertKind Kind, string Level, string Message)
+{
+    /// <summary>Symbol phát sinh sự kiện (để lọc theo coin). Mặc định rỗng; được gán bởi store theo phạm vi symbol.</summary>
+    public string Symbol { get; init; } = "";
+}
 
 public interface INotifier
 {
@@ -225,9 +230,17 @@ public static class ClientIds
     // Binance: ^[\.A-Z\:/a-z0-9_-]{1,36}$
     private static string M(TradingMode m) => m switch { TradingMode.Paper => "p", TradingMode.Demo => "d", TradingMode.Live => "l", _ => "b" };
 
-    /// <summary>Xác định theo nến tín hiệu → khởi động lại không tạo lệnh vào trùng.</summary>
-    public static string Entry(TradingMode m, DateTime signalBar, PositionSide side) =>
-        $"bb{M(m)}-e-{signalBar:yyMMddHH}-{(side == PositionSide.Long ? "L" : "S")}";
-    public static string Exit(TradingMode m, string tag, int round) => $"bb{M(m)}-x-{tag}-{round}";
-    public static string Stop(TradingMode m, string tag, int attempt) => $"bb{M(m)}-s-{tag}-{attempt}";
+    /// <summary>Mã symbol ngắn (loại USDT/USDC, chữ-số, tối đa 6) để clientOrderId KHÔNG trùng giữa các coin.</summary>
+    private static string Sym(string symbol)
+    {
+        var s = (symbol ?? "").ToLowerInvariant();
+        if (s.EndsWith("usdt") || s.EndsWith("usdc") || s.EndsWith("busd")) s = s[..^4];
+        return new string(s.Where(char.IsLetterOrDigit).Take(6).ToArray());
+    }
+
+    /// <summary>Xác định theo nến tín hiệu + symbol → khởi động lại không tạo lệnh vào trùng, và không đụng coin khác.</summary>
+    public static string Entry(TradingMode m, string symbol, DateTime signalBar, PositionSide side) =>
+        $"bb{M(m)}{Sym(symbol)}-e-{signalBar:yyMMddHH}-{(side == PositionSide.Long ? "L" : "S")}";
+    public static string Exit(TradingMode m, string symbol, string tag, int round) => $"bb{M(m)}{Sym(symbol)}-x-{tag}-{round}";
+    public static string Stop(TradingMode m, string symbol, string tag, int attempt) => $"bb{M(m)}{Sym(symbol)}-s-{tag}-{attempt}";
 }

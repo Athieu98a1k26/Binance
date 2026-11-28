@@ -1,34 +1,33 @@
+using System.Text.Json.Serialization;
+using BinanceBot.Api;
+using BinanceBot.Infrastructure.Runtime;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+// Chạy được như Windows Service (SCM báo Running); no-op khi chạy thường/console/Linux.
+builder.Services.AddWindowsService();
 
-var app = builder.Build();
-
-// Configure the HTTP request pipeline.
-
-app.UseHttpsRedirection();
-
-var summaries = new[]
+// Lắng nghe mặc định trên 127.0.0.1 (chỉ nội bộ) — frontend proxy server-side gọi vào.
+// Có thể ghi đè bằng ASPNETCORE_URLS / cấu hình Kestrel.
+builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(o =>
 {
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    o.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
 });
 
-app.Run();
+// Toàn bộ dịch vụ bot + vòng lặp Paper (nến thật, mô phỏng).
+builder.Services.AddBinanceBot(builder.Configuration, runLoop: true);
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? Array.Empty<string>();
+builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 {
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
+    if (corsOrigins.Length > 0) p.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod();
+    else p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();
+}));
+
+var app = builder.Build();
+app.UseCors();
+
+app.MapBotEndpoints();
+
+app.Run();

@@ -245,8 +245,8 @@ public sealed class SimulatedExchange : IExchangeClient, ISimulatedExchange
     {
         lock (_lock)
         {
-            // Kiểm tra theo thứ tự bất lợi: thanh lý (mark) → stop
-            CheckLiquidation(Side == PositionSide.Long ? Math.Min(trade.Low, markClose) : Math.Max(trade.High, markClose));
+            // Kiểm tra theo thứ tự bất lợi: thanh lý chỉ theo mark price (tránh râu nến giá hợp đồng thanh lý nhầm) → stop theo giá hợp đồng
+            CheckLiquidation(markClose);
             TriggerStops(trade.Open, trade.Low, trade.High);
             State.LastPrice = trade.Close;
             State.MarkPrice = markClose;

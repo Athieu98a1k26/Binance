@@ -84,6 +84,13 @@ public sealed record StrategySpec(string Family, bool AllowShort, IReadOnlyDicti
     public static StrategySpec DefaultBreakout => new("Breakout", true, new Dictionary<string, decimal>
     {
         ["entry"] = 48, ["exit"] = 24, ["trendEma"] = 200, ["atr"] = 14, ["atrStop"] = 2.5m,
+        ["breakevenR"] = 1.5m, ["volMult"] = 1.1m, ["maxBarAtr"] = 3.0m,
+    });
+
+    public static StrategySpec DefaultTrendFilter => new("TrendFilter", true, new Dictionary<string, decimal>
+    {
+        ["entry"] = 48, ["exit"] = 24, ["trendEma"] = 200, ["slope"] = 50, ["atr"] = 14, ["atrStop"] = 2.5m,
+        ["adxMin"] = 18m, ["volMult"] = 1.1m, ["maxBarAtr"] = 3.0m, ["breakevenR"] = 1.5m,
     });
 
     public decimal P(string key, decimal fallback) => Params.TryGetValue(key, out var v) ? v : fallback;

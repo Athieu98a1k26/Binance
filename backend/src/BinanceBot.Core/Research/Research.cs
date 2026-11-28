@@ -38,7 +38,7 @@ public sealed record ResearchConfig
     public IReadOnlyList<MaintenanceTier> Tiers { get; init; } = MaintenanceTiers.BtcUsdtDefault;
     public AcceptanceCriteria Criteria { get; init; } = new();
     public decimal[] SensitivityMultipliers { get; init; } = { 1m, 1.5m, 2m, 3m };
-    public string[] Families { get; init; } = { "MaCross", "Breakout" };
+    public string[] Families { get; init; } = { "MaCross", "Breakout", "TrendFilter" };
 }
 
 public sealed record BacktestSummary(

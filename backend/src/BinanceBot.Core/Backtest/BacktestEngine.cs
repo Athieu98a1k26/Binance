@@ -109,7 +109,7 @@ public static class BacktestEngine
     private sealed class Pos
     {
         public PositionSide Side;
-        public decimal Qty, Entry, Stop, Tp, Margin, Liq, Fees, Funding, Slip;
+        public decimal Qty, Entry, InitialStopDist, Stop, Tp, Margin, Liq, Fees, Funding, Slip;
         public int Leverage;
         public DateTime EntryTime;
         public string Reason = "";
@@ -122,6 +122,7 @@ public static class BacktestEngine
         var strategy = StrategyFactory.Create(cfg.Strategy, data.Cache);
         startIndex = Math.Max(startIndex, Math.Min(strategy.Warmup, endIndex));
         decimal tpR = cfg.Strategy.P("tpR", 0);
+        decimal breakevenR = cfg.Strategy.P("breakevenR", 1.5m);
 
         decimal cash = cfg.InitialEquity;
         Pos? pos = null;
@@ -231,7 +232,7 @@ public static class BacktestEngine
                             cash -= fee;
                             pos = new Pos
                             {
-                                Side = target, Qty = sz.Quantity, Entry = fill, Stop = sz.StopPrice, Leverage = sz.Leverage,
+                                Side = target, Qty = sz.Quantity, Entry = fill, InitialStopDist = sig.StopDistance, Stop = sz.StopPrice, Leverage = sz.Leverage,
                                 Margin = sz.InitialMargin, Liq = sz.EstimatedLiquidationPrice, Fees = fee, EntryTime = bar.OpenTime,
                                 Slip = Math.Abs(fill - bar.Open) * sz.Quantity, Reason = sig.Reason,
                                 Tp = tpR > 0 ? fill + s * sig.StopDistance * tpR : 0,
@@ -275,7 +276,7 @@ public static class BacktestEngine
             if (dd > maxDd) maxDd = dd;
             if (curve.Count == 0 || bar.OpenTime.Hour == 0 || i == endIndex - 1) curve.Add(new EquityPoint(bar.CloseTime, eq));
 
-            // 5) Tín hiệu tại đóng nến i -> khớp ở nến i+1
+            // 5) Tín hiệu tại đóng nến i -> khớp ở nến i+1 (hoặc cập nhật Trailing Stop / Breakeven cho nến i+1)
             if (i < endIndex - 1)
             {
                 var nextSig = strategy.Evaluate(i, pos?.Side ?? PositionSide.Flat);
@@ -286,6 +287,35 @@ public static class BacktestEngine
                          (nextSig.Action == SignalAction.EnterShort && pos.Side == PositionSide.Short));
                     bool exitWhileFlat = pos is null && nextSig.Action == SignalAction.Exit;
                     if (!sameSideEntry && !exitWhileFlat) pending = nextSig;
+                }
+                else if (pos is not null)
+                {
+                    // Dời Stop về Hòa vốn (cộng bù phí + trượt giá) khi đã chạy thuận chiều >= breakevenR
+                    decimal? candidateStop = nextSig.TrailingStop;
+                    if (breakevenR > 0 && pos.InitialStopDist > 0)
+                    {
+                        var feeBuffer = pos.Entry * (cfg.Costs.TakerFee * 2m + cfg.Costs.AdverseFraction(true));
+                        if (pos.Side == PositionSide.Long && bar.Close - pos.Entry >= pos.InitialStopDist * breakevenR)
+                        {
+                            var be = pos.Entry + feeBuffer;
+                            candidateStop = candidateStop is { } cs ? Math.Max(cs, be) : be;
+                        }
+                        else if (pos.Side == PositionSide.Short && pos.Entry - bar.Close >= pos.InitialStopDist * breakevenR)
+                        {
+                            var be = pos.Entry - feeBuffer;
+                            candidateStop = candidateStop is { } cs ? Math.Min(cs, be) : be;
+                        }
+                    }
+
+                    if (candidateStop is { } rawStop)
+                    {
+                        var rounded = cfg.Filters.RoundPrice(rawStop, up: pos.Side == PositionSide.Short);
+                        // Chỉ dời theo chiều có lợi (ratchet) và không vượt quá giá đóng hiện tại
+                        if (pos.Side == PositionSide.Long && rounded > pos.Stop && rounded < bar.Close)
+                            pos.Stop = rounded;
+                        else if (pos.Side == PositionSide.Short && rounded < pos.Stop && rounded > bar.Close)
+                            pos.Stop = rounded;
+                    }
                 }
             }
         }

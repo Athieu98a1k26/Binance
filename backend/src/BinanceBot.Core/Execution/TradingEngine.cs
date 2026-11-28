@@ -174,6 +174,12 @@ public sealed class TradingEngine(
             equity = (await ex.GetBalanceAsync(ct)).WalletBalance;
         }
 
+        if (target == PositionSide.Flat && pos.AbsQty > 0 && sig.Action == SignalAction.None)
+        {
+            await TryTrailStopAsync(sig, bar, pos, snap, tag, ct);
+            return;
+        }
+
         if (target == PositionSide.Flat || pos.AbsQty > 0) return;
 
         if (!risk.CanOpen)
@@ -194,6 +200,50 @@ public sealed class TradingEngine(
         logger.LogInformation("Mở {Side} {Qty} rủi ro tại stop {Risk:0.##} USDT, nếu gap {Gap:0.##} USDT", target, sz.Quantity, sz.RiskAtStopUsdt, sz.RiskWithGapUsdt);
         await _executor!.OpenPositionAsync(target, sz.Quantity, sig.StopDistance, bar.OpenTime,
             $"{sig.Reason} | rủi ro {sz.RiskAtStopUsdt:0.##} USDT (gap {sz.RiskWithGapUsdt:0.##})", ct);
+    }
+
+    /// <summary>
+    /// Dời Stop-loss theo chiều có lợi (Breakeven + Trailing Stop) khi đóng nến và vẫn đang giữ vị thế.
+    /// Đặt stop mới được xác minh trên sàn trước rồi mới hủy stop cũ (qua EnsureStopAsync).
+    /// </summary>
+    private async Task TryTrailStopAsync(Signal sig, Candle bar, PositionInfo pos, MarketSnapshot snap, string tag, CancellationToken ct)
+    {
+        var control = await state.GetControlAsync(Mode, ct);
+        var currentStop = control.ActiveStopPrice;
+        if (currentStop is null || currentStop <= 0 || pos.EntryPrice <= 0) return;
+
+        decimal? candidateStop = sig.TrailingStop;
+        var breakevenR = settings.Strategy.P("breakevenR", 1.5m);
+        var initDist = Math.Abs(pos.EntryPrice - currentStop.Value);
+        if (breakevenR > 0 && initDist > 0)
+        {
+            var feeBuffer = pos.EntryPrice * (settings.Costs.TakerFee * 2m + settings.Costs.AdverseFraction(true));
+            if (pos.Side == PositionSide.Long && currentStop.Value < pos.EntryPrice && (bar.Close - pos.EntryPrice) >= initDist * breakevenR)
+            {
+                var be = pos.EntryPrice + feeBuffer;
+                candidateStop = candidateStop is { } cs ? Math.Max(cs, be) : be;
+            }
+            else if (pos.Side == PositionSide.Short && currentStop.Value > pos.EntryPrice && (pos.EntryPrice - bar.Close) >= initDist * breakevenR)
+            {
+                var be = pos.EntryPrice - feeBuffer;
+                candidateStop = candidateStop is { } cs ? Math.Min(cs, be) : be;
+            }
+        }
+
+        if (candidateStop is not { } rawStop) return;
+        var newStop = _filters!.RoundPrice(rawStop, up: pos.Side == PositionSide.Short);
+        var refPx = settings.StopWorkingType == "MARK_PRICE"
+            ? (snap.MarkPrice > 0 ? snap.MarkPrice : bar.Close)
+            : (snap.LastPrice > 0 ? snap.LastPrice : bar.Close);
+
+        // Chỉ dời khi cải thiện ít nhất 1 tick và nằm đúng phía an toàn của giá tham chiếu hiện tại
+        bool improved = pos.Side == PositionSide.Long
+            ? (newStop >= currentStop.Value + _filters.TickSize && newStop < refPx - _filters.TickSize)
+            : (newStop <= currentStop.Value - _filters.TickSize && newStop > refPx + _filters.TickSize);
+        if (!improved) return;
+
+        logger.LogInformation("Dời Trailing Stop {Symbol} ({Side}): {Old:0.##} -> {New:0.##}", settings.Symbol, pos.Side, currentStop.Value, newStop);
+        await _executor!.EnsureStopAsync(pos.Side, pos.AbsQty, newStop, $"t{tag}", ct);
     }
 
     /// <summary>Kiểm tra One-way + Isolated + đòn bẩy ≤ trần trước khi gửi lệnh. Tự cấu hình nếu chưa có vị thế.</summary>

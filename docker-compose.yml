@@ -1,0 +1,54 @@
+# Chạy toàn bộ bằng Docker: Postgres + Api (loop Paper, nến thật) + Frontend (Next.js).
+# Dùng: sao chép .env.example -> .env, chỉnh giá trị, rồi `docker compose up -d --build`.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-binancebot}
+      POSTGRES_USER: ${POSTGRES_USER:-binancebot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-binancebot}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-binancebot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      Kestrel__Endpoints__Http__Url: http://0.0.0.0:5080
+      ConnectionStrings__Postgres: Host=db;Port=5432;Database=${POSTGRES_DB:-binancebot};Username=${POSTGRES_USER:-binancebot};Password=${POSTGRES_PASSWORD:-binancebot}
+      Trading__Mode: Paper
+      Trading__Symbol: ${SYMBOL:-BTCUSDT}
+      Trading__Interval: ${INTERVAL:-1h}
+      Trading__LoopSeconds: ${LOOP_SECONDS:-15}
+      Admin__Token: ${ADMIN_TOKEN:-}
+      Telegram__BotToken: ${TELEGRAM_BOT_TOKEN:-}
+      Telegram__ChatId: ${TELEGRAM_CHAT_ID:-}
+    ports:
+      - "127.0.0.1:5080:5080"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      BACKEND_URL: http://api:5080
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  dbdata:
