@@ -1,0 +1,21 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+# Node / Next.js
+node_modules/
+.next/
+out/
+# Môi trường & bí mật — KHÔNG commit
+.env
+.env.local
+.env.*.local
+appsettings.Production.json
+appsettings.Local.json
+# Dữ liệu nghiên cứu tải về (tái lập bằng lệnh research download)
+data/cache/
+# deploy staging
+deploy/_staging/
+*.log

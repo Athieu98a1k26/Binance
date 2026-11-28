@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BinanceBot.Api/BinanceBot.Api.csproj" />
+    <Project Path="src/BinanceBot.Core/BinanceBot.Core.csproj" />
+    <Project Path="src/BinanceBot.Infrastructure/BinanceBot.Infrastructure.csproj" />
+    <Project Path="src/BinanceBot.Research/BinanceBot.Research.csproj" />
+    <Project Path="src/BinanceBot.Worker/BinanceBot.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BinanceBot.Tests/BinanceBot.Tests.csproj" />
+  </Folder>
+</Solution>
